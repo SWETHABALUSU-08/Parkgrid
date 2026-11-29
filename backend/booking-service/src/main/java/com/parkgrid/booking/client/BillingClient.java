@@ -1,0 +1,2 @@
+package com.parkgrid.booking.client; import org.springframework.cloud.openfeign.FeignClient; import org.springframework.web.bind.annotation.*; import java.time.*; import java.util.*;
+@FeignClient(name="BILLING-SERVICE") public interface BillingClient { @PostMapping("/api/billing/calculate") Map<String,Object> calculate(@RequestHeader("X-User-Id") Long userId,@RequestBody Map<String,Object> body); }

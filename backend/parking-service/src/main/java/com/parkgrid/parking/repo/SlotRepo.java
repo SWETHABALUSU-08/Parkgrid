@@ -1,0 +1,1 @@
+package com.parkgrid.parking.repo; import com.parkgrid.parking.entity.ParkingSlot; import java.util.*; import org.springframework.data.jpa.repository.*; public interface SlotRepo extends JpaRepository<ParkingSlot,Long>{List<ParkingSlot> findByZoneId(Long zoneId); List<ParkingSlot> findByStatus(ParkingSlot.Status status); long countByStatus(ParkingSlot.Status status);}

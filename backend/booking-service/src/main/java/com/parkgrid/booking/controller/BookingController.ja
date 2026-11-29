@@ -1,0 +1,272 @@
+package com.parkgrid.booking.controller;
+
+import com.parkgrid.booking.entity.Booking;
+import com.parkgrid.booking.repo.BookingRepo;
+import com.parkgrid.booking.client.ParkingClient;
+import jakarta.transaction.Transactional;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.*;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/bookings")
+public class BookingController {
+
+    final BookingRepo repo;
+    final ParkingClient parking;
+    final com.parkgrid.booking.client.BillingClient billing;
+
+    public BookingController(
+            BookingRepo r,
+            ParkingClient p,
+            com.parkgrid.booking.client.BillingClient b) {
+        repo = r;
+        parking = p;
+        billing = b;
+    }
+
+    record Req(
+            Long userId,
+            Long slotId,
+            String vehicleNumber,
+            LocalDateTime startTime,
+            LocalDateTime endTime
+    ) {}
+
+    @PostMapping
+    @Transactional
+    public ResponseEntity<?> create(
+            @RequestHeader("X-User-Id") Long currentUser,
+            @RequestBody Req x) {
+
+        if (x.startTime() == null ||
+                x.endTime() == null ||
+                !x.startTime().isBefore(x.endTime())) {
+
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Invalid booking time"));
+        }
+
+        Map<String, Object> slot;
+
+        try {
+            slot = parking.get(x.slotId());
+        } catch (Exception e) {
+            return ResponseEntity.status(404)
+                    .body(Map.of("message", "Parking slot not found"));
+        }
+
+        if (!"AVAILABLE".equals(slot.get("status"))) {
+            return ResponseEntity.status(409)
+                    .body(Map.of("message", "Parking slot is not available"));
+        }
+
+        if (!repo.overlaps(
+                x.slotId(),
+                x.startTime(),
+                x.endTime()).isEmpty()) {
+
+            return ResponseEntity.status(409)
+                    .body(Map.of("message",
+                            "Parking slot is already reserved"));
+        }
+
+        Booking b = new Booking();
+
+        b.setUserId(currentUser);
+        b.setSlotId(x.slotId());
+        b.setVehicleNumber(x.vehicleNumber());
+        b.setStartTime(x.startTime());
+        b.setEndTime(x.endTime());
+
+        b = repo.save(b);
+
+        try {
+            parking.status(x.slotId(), "RESERVED");
+        } catch (Exception e) {
+
+            repo.delete(b);
+
+            return ResponseEntity.status(503)
+                    .body(Map.of(
+                            "message",
+                            "Unable to reserve parking slot"
+                    ));
+        }
+
+        return ResponseEntity.status(201).body(b);
+    }
+
+    @GetMapping("/my")
+    public List<Booking> mine(
+            @RequestHeader("X-User-Id") Long userId) {
+
+        return repo.findByUserIdOrderByCreatedAtDesc(userId);
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<?> one(@PathVariable Long id) {
+
+        return repo.findById(id)
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElseGet(() ->
+                        ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/all")
+    public List<Booking> all() {
+        return repo.findAll();
+    }
+
+    @PutMapping("/{id}/cancel")
+    @Transactional
+    public ResponseEntity<?> cancel(@PathVariable Long id) {
+
+        return repo.findById(id).map(b -> {
+
+            if (b.getStatus() == Booking.Status.COMPLETED ||
+                    b.getStatus() == Booking.Status.CANCELLED) {
+
+                return ResponseEntity.badRequest()
+                        .body(Map.of(
+                                "message",
+                                "Booking cannot be cancelled"
+                        ));
+            }
+
+            try {
+                parking.status(
+                        b.getSlotId(),
+                        "AVAILABLE"
+                );
+            } catch (Exception e) {
+
+                return ResponseEntity.status(503)
+                        .body(Map.of(
+                                "message",
+                                "Unable to release parking slot"
+                        ));
+            }
+
+            b.setStatus(Booking.Status.CANCELLED);
+            repo.save(b);
+
+            try {
+                billing.calculate(
+                        b.getUserId(),
+                        Map.of(
+                                "bookingId", b.getId(),
+                                "userId", b.getUserId(),
+                                "entryTime", b.getStartTime().toString(),
+                                "exitTime", b.getEndTime().toString(),
+                                "ratePerHour", 50
+                        )
+                );
+            } catch (Exception ignored) {}
+
+            return ResponseEntity.ok(b);
+
+        }).orElseGet(() ->
+                ResponseEntity.notFound().build());
+    }
+
+    @PutMapping("/{id}/start")
+    @Transactional
+    public ResponseEntity<?> start(@PathVariable Long id) {
+
+        return repo.findById(id).map(b -> {
+
+            if (b.getStatus() != Booking.Status.RESERVED) {
+
+                return ResponseEntity.badRequest()
+                        .body(Map.of(
+                                "message",
+                                "Only a RESERVED booking can be started"
+                        ));
+            }
+
+            try {
+
+                parking.status(
+                        b.getSlotId(),
+                        "OCCUPIED"
+                );
+
+            } catch (Exception e) {
+
+                return ResponseEntity.status(503)
+                        .body(Map.of(
+                                "message",
+                                "Unable to mark parking slot as occupied"
+                        ));
+            }
+
+            b.setStatus(Booking.Status.ACTIVE);
+            repo.save(b);
+
+            return ResponseEntity.ok(b);
+
+        }).orElseGet(() ->
+                ResponseEntity.notFound().build());
+    }
+
+    @PutMapping("/{id}/exit")
+    @Transactional
+    public ResponseEntity<?> exit(@PathVariable Long id) {
+
+        return repo.findById(id).map(b -> {
+
+            if (b.getStatus() != Booking.Status.ACTIVE) {
+
+                return ResponseEntity.badRequest()
+                        .body(Map.of(
+                                "message",
+                                "Only an ACTIVE booking can be completed"
+                        ));
+            }
+
+            LocalDateTime exitTime = LocalDateTime.now();
+
+            try {
+
+                parking.status(
+                        b.getSlotId(),
+                        "AVAILABLE"
+                );
+
+            } catch (Exception e) {
+
+                return ResponseEntity.status(503)
+                        .body(Map.of(
+                                "message",
+                                "Unable to release parking slot"
+                        ));
+            }
+
+            b.setStatus(Booking.Status.COMPLETED);
+            b.setEndTime(exitTime);
+            repo.save(b);
+
+            try {
+
+                billing.calculate(
+                        b.getUserId(),
+                        Map.of(
+                                "bookingId", b.getId(),
+                                "userId", b.getUserId(),
+                                "entryTime", b.getStartTime().toString(),
+                                "exitTime", b.getEndTime().toString(),
+                                "ratePerHour", 50
+                        )
+                );
+
+            } catch (Exception ignored) {}
+
+            return ResponseEntity.ok(b);
+
+        }).orElseGet(() ->
+                ResponseEntity.notFound().build());
+    }
+}

@@ -1,0 +1,1 @@
+import api from './api'; export const getBill=id=>api.get(`/api/billing/${id}`); export const calculateBill=d=>api.post('/api/billing/calculate',d); export const myBills=()=>api.get('/api/billing/my'); export const revenue=()=>api.get('/api/billing/revenue');

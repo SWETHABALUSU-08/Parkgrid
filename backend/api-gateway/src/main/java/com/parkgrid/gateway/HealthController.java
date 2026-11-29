@@ -1,0 +1,1 @@
+package com.parkgrid.gateway; import org.springframework.web.bind.annotation.*; import java.util.*; @RestController public class HealthController{@GetMapping("/health") public Map<String,String> health(){return Map.of("service","ParkGrid API Gateway","status","UP");}}

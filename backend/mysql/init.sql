@@ -1,0 +1,4 @@
+CREATE DATABASE IF NOT EXISTS parkgrid_auth;
+CREATE DATABASE IF NOT EXISTS parkgrid_parking;
+CREATE DATABASE IF NOT EXISTS parkgrid_booking;
+CREATE DATABASE IF NOT EXISTS parkgrid_billing;

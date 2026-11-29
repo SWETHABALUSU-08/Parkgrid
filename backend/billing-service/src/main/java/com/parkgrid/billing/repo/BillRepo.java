@@ -1,0 +1,1 @@
+package com.parkgrid.billing.repo; import com.parkgrid.billing.entity.Bill; import java.util.*; import org.springframework.data.jpa.repository.JpaRepository; public interface BillRepo extends JpaRepository<Bill,Long>{Optional<Bill> findByBookingId(Long id); List<Bill> findByUserIdOrderByCreatedAtDesc(Long id);}

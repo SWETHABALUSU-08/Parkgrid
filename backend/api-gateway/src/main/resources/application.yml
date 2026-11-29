@@ -1,0 +1,62 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: API-GATEWAY
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          enabled: true
+      routes:
+        - id: auth
+          uri: lb://AUTH-SERVICE
+          predicates:
+            - Path=/api/auth/**
+        - id: parking
+          uri: lb://PARKING-SERVICE
+          predicates:
+            - Path=/api/parking/**
+        - id: booking
+          uri: lb://BOOKING-SERVICE
+          predicates:
+            - Path=/api/bookings/**
+        - id: billing
+          uri: lb://BILLING-SERVICE
+          predicates:
+            - Path=/api/billing/**
+      globalcors:
+        corsConfigurations:
+          "[/**]":
+            allowedOriginPatterns:
+              - "${FRONTEND_URL:http://localhost:5173}"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            allowCredentials: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://eureka-server:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: false
+    hostname: ${RAILWAY_PRIVATE_DOMAIN:localhost}
+    non-secure-port: ${server.port}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+JWT_SECRET: ${JWT_SECRET:change-this-secret-to-at-least-32-characters}
